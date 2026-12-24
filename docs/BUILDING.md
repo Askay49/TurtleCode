@@ -133,7 +133,7 @@ GitHub Actions устанавливает один и тот же файл в ч
 
 ```sh
 bash packaging/build-deb.sh dist/Turtle_Code-x86_64.AppImage dist
-sudo apt install ./dist/turtle-code_0.11.1-1_amd64.deb
+sudo apt install ./dist/turtle-code_0.12.0-1_amd64.deb
 ```
 
 ## Установка
