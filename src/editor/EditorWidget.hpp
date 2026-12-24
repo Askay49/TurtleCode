@@ -455,6 +455,8 @@ private:
     void layoutMiniMap();
     EditorMiniMap* miniMap_{nullptr};
     MarkdownReader* markdownReader_{nullptr};
+    Qt::ScrollBarPolicy sourceVerticalPolicy_{Qt::ScrollBarAsNeeded};
+    Qt::ScrollBarPolicy sourceHorizontalPolicy_{Qt::ScrollBarAsNeeded};
     bool miniMapEnabled_{false};
     bool miniMapSuppressed_{false};
     struct BulkStep {

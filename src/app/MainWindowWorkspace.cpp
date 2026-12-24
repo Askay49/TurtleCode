@@ -258,6 +258,7 @@ void MainWindow::connectEditorHeader(EditorPaneHeader* header, EditorPane* pane)
 
 void MainWindow::toggleMarkdownPreview(EditorWidget* editor) {
     if (closing_ || !editor || editor->isBusy() || !MarkdownReader::supportsPath(editor->filePath())) return;
+    if (gitDiff_ && !gitDiff_->isHidden() && gitDiff_->nativeEditor() == editor) gitDiff_->hide();
     auto* view = activateEditor(editor);
     if (!view) return;
     view->setMarkdownPreviewVisible(!view->markdownPreviewVisible());

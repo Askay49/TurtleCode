@@ -64,6 +64,7 @@
 #include <QThreadPool>
 #include <QScrollBar>
 #include <QScrollArea>
+#include <QStyleOptionSlider>
 #include <QWindow>
 #include <QSpinBox>
 #include <QDebug>
@@ -100,7 +101,7 @@ static void markdownReaderTests(const QTemporaryDir& directory) {
     assert(local.save(directory.filePath("image.png")));
     QFile file(path);
     assert(file.open(QIODevice::WriteOnly));
-    const auto contents = source + QByteArray("Intro paragraph.\n\n").repeated(35) + "## Details\n\nEnd of guide.\n";
+    const auto contents = source + QByteArray("Intro paragraph.\n\n").repeated(240) + "## Details\n\nEnd of guide.\n";
     assert(file.write(contents) == contents.size());
     file.close();
     QFile linked(linkedPath);
@@ -122,6 +123,11 @@ static void markdownReaderTests(const QTemporaryDir& directory) {
     assert(waitFor([&] { return action->isEnabled() && button->isVisible(); }));
     auto* minimap = editor->findChild<QWidget*>("editorMiniMap");
     assert(minimap && minimap->isVisible());
+    editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    auto* sourceScroll = editor->verticalScrollBar();
+    assert(waitFor([&] { return sourceScroll->isVisible() && editor->horizontalScrollBar()->isVisible(); }));
+    sourceScroll->setValue(8);
+    const int sourceOffset = sourceScroll->value();
     QTest::mouseClick(button, Qt::LeftButton);
     auto* reader = editor->findChild<QTextBrowser*>("markdownReader");
     assert(reader && reader->isVisible() && action->isChecked());
@@ -135,6 +141,34 @@ static void markdownReaderTests(const QTemporaryDir& directory) {
     assert(reader->document()->resource(QTextDocument::ImageResource,
         QUrl(graphic.charFormat().toImageFormat().name())).value<QImage>().size() == local.size());
     assert(reader->palette().color(QPalette::Base) == ThemeManager::instance().color("editor.background"));
+
+    window.resize(window.width() + 40, window.height() - 40);
+    auto* readerScroll = reader->verticalScrollBar();
+    assert(waitFor([&] { return readerScroll->isVisible() && readerScroll->maximum() > 0; }));
+    assert(!sourceScroll->isVisible() && !editor->horizontalScrollBar()->isVisible());
+    QStyleOptionSlider slider;
+    slider.initFrom(readerScroll);
+    slider.orientation = Qt::Vertical;
+    slider.minimum = readerScroll->minimum();
+    slider.maximum = readerScroll->maximum();
+    slider.pageStep = readerScroll->pageStep();
+    slider.sliderPosition = readerScroll->sliderPosition();
+    slider.sliderValue = readerScroll->value();
+    const auto thumb = readerScroll->style()->subControlRect(QStyle::CC_ScrollBar, &slider,
+                                                             QStyle::SC_ScrollBarSlider, readerScroll);
+    assert(!thumb.isEmpty());
+    const auto start = readerScroll->mapTo(&window, thumb.center());
+    assert(window.childAt(start) == readerScroll);
+    const auto end = readerScroll->mapTo(&window, QPoint(thumb.center().x(), readerScroll->height() - 1));
+    QTest::mousePress(window.windowHandle(), Qt::LeftButton, Qt::NoModifier, start);
+    assert(readerScroll->isSliderDown());
+    QTest::mouseMove(window.windowHandle(), end);
+    QTest::mouseRelease(window.windowHandle(), Qt::LeftButton, Qt::NoModifier, end);
+    assert(readerScroll->value() == readerScroll->maximum());
+    const auto lastLine = reader->document()->find("End of guide.");
+    assert(!lastLine.isNull() && reader->viewport()->rect().contains(reader->cursorRect(lastLine).center()));
+    assert(sourceScroll->value() == sourceOffset);
+    readerScroll->setValue(0);
 
     QImage wallpaper(32, 32, QImage::Format_RGB32);
     const QColor wallpaperColor(37, 46, 66);
@@ -174,6 +208,10 @@ static void markdownReaderTests(const QTemporaryDir& directory) {
     QTest::keyClick(reader, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
     assert(waitFor([&] { return !reader->isVisible() && !action->isChecked() && editor->hasFocus(); }));
     assert(minimap->isVisible());
+    assert(sourceScroll->isVisible() && editor->horizontalScrollBar()->isVisible());
+    assert(editor->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOn);
+    assert(sourceScroll->value() == sourceOffset);
+    editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     QTest::keyClick(editor, Qt::Key_End, Qt::ControlModifier);
     QTest::keyClicks(editor, "Unsaved");
     QTest::keyClick(editor, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);

@@ -2490,11 +2490,19 @@ void EditorWidget::setMarkdownPreviewVisible(bool visible) {
         markdownReader_->raise();
         markdownReader_->show();
         setFocusProxy(markdownReader_);
+        // Qt can raise the source scroll bars above the reader during layout.
+        sourceVerticalPolicy_ = verticalScrollBarPolicy();
+        sourceHorizontalPolicy_ = horizontalScrollBarPolicy();
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     } else {
         setFocusProxy(nullptr);
+        setVerticalScrollBarPolicy(sourceVerticalPolicy_);
+        setHorizontalScrollBarPolicy(sourceHorizontalPolicy_);
         markdownReader_->hide();
     }
     layoutMiniMap();
+    if (!visible) updateScrollBars();
     viewport()->update();
     if (hadFocus) setFocus(Qt::OtherFocusReason);
     emit markdownPreviewChanged();
@@ -3182,6 +3190,7 @@ void EditorWidget::resizeEvent(QResizeEvent* event) {
     layoutMiniMap();
     positionFindBar();
     positionVimCommandLine();
+    if (markdownPreviewVisible()) return;
     updateScrollBars();
     ensureCursorVisible();
     emit semanticViewportChanged();

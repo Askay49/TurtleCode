@@ -521,6 +521,7 @@ void MainWindow::createUi() {
             }
             if(editor) {
                 editor = activateEditor(editor, true);
+                editor->setMarkdownPreviewVisible(false);
                 removeVimDiffView(editor);
                 live.available=[editor,path] { return editor && editor->filePath()==path && !editor->isBusy(); };
                 live.revision=[editor] { return editor ? editor->document()->buffer().contentRevision() : 0; };
