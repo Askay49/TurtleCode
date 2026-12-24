@@ -100,6 +100,7 @@ ShortcutManager::ShortcutManager() {
     add("file.saveAll", "Save all files", "File", "Ctrl+Alt+S");
     add("file.saveAs", "Save file as", "File", "Ctrl+Shift+S");
     add("file.quit", "Quit", "File", "Ctrl+Q");
+    add("file.new", "New File", "File", "Ctrl+N");
     add("search.project", "Search in files", "Search", "Ctrl+Shift+F");
     add("search.find", "Find in current file", "Search", "Ctrl+F");
     add("search.next", "Next match", "Search", "F3");
@@ -169,8 +170,8 @@ ShortcutManager::ShortcutManager() {
     QSettings settings; settings.beginGroup("shortcuts");
     for (const auto& command : commands_) if (settings.contains(command.id))
         overrides_[command.id] = QKeySequence(settings.value(command.id).toString(), QKeySequence::PortableText);
-    // Keep shortcuts assigned before these navigation defaults were added.
-    for (const auto id : {navigationPrefixId, "navigation.documentSymbols", "navigation.projectSymbols"}) {
+    // Keep shortcuts assigned before these defaults were added.
+    for (const auto id : {"file.new", navigationPrefixId, "navigation.documentSymbols", "navigation.projectSymbols"}) {
         if (overrides_.contains(id)) continue;
         const auto key = sequence(id);
         if (std::any_of(overrides_.cbegin(), overrides_.cend(),

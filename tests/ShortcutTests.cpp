@@ -19,6 +19,7 @@ int main(int argc, char** argv) {
     qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
     QApplication app(argc, argv); app.setOrganizationName("TurtleCodeTests"); app.setApplicationName("ShortcutTests");
     QSettings().setValue("shortcuts/file.open", "Ctrl+'");
+    QSettings().setValue("shortcuts/search.replace", "Ctrl+N");
     QSettings().setValue("shortcuts/navigation.commands", "Ctrl+Alt+P");
     QSettings().setValue("shortcuts/code.problems", "Ctrl+Shift+O");
     QSettings().setValue("shortcuts/view.terminal", "Ctrl+T");
@@ -27,6 +28,8 @@ int main(int argc, char** argv) {
     for (const auto& command : manager.commands()) defaults[command.id] = command.standard;
     assert(manager.validate(defaults).isEmpty());
     assert(defaults.value("code.formatDocument")==QKeySequence("Ctrl+Shift+I"));
+    assert(defaults.value("file.new") == QKeySequence("Ctrl+N"));
+    assert(manager.sequence("search.replace") == QKeySequence("Ctrl+N") && manager.sequence("file.new").isEmpty());
     const auto prefix = ShortcutManager::navigationPrefixId;
     assert(defaults.value(prefix) == QKeySequence("Ctrl+'"));
     assert(manager.sequence("file.open") == QKeySequence("Ctrl+'") && manager.sequence(prefix).isEmpty());

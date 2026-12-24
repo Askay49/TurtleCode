@@ -85,6 +85,57 @@ static void closeDiscard(MainWindow& window) {
     assert(waitFor([&]{const auto editors=window.findChildren<EditorWidget*>();return !window.isVisible() || std::any_of(editors.begin(),editors.end(),[](auto* e){return e->isBusy();});}));
 }
 
+static void newFileTests(const QTemporaryDir& directory) {
+    const auto project = directory.filePath("new-file-project");
+    const auto path = QDir(project).filePath("note.txt");
+    assert(QDir().mkpath(project));
+    MainWindow window;
+    window.openStartupPaths({});
+    window.show();
+    window.activateWindow();
+    assert(waitFor([&] { return window.isActiveWindow(); }));
+    auto* tabs = window.findChild<QTabWidget*>("editorTabs");
+    assert(tabs && tabs->count() == 0);
+
+    QTest::keyClick(window.windowHandle(), Qt::Key_N, Qt::ControlModifier);
+    auto* editor = qobject_cast<EditorWidget*>(tabs->currentWidget());
+    assert(tabs->count() == 1 && editor && editor->isVisible() && editor->hasFocus());
+    assert(editor->filePath().isEmpty() && editor->byteSize() == 0);
+    QTest::keyClicks(editor, "New file");
+    window.openPaths({project});
+
+    const auto save = [&](auto respond) {
+        window.activateWindow();
+        editor->setFocus();
+        assert(waitFor([&] { return window.isActiveWindow() && editor->hasFocus(); }));
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            auto* modal = QApplication::activeModalWidget();
+            if (!modal) return;
+            auto* dialog = qobject_cast<QFileDialog*>(modal);
+            assert(dialog && dialog->acceptMode() == QFileDialog::AcceptSave);
+            assert(dialog->directory().canonicalPath() == QDir(project).canonicalPath());
+            timer.stop();
+            respond(dialog);
+        });
+        timer.start(1);
+        QTest::keyClick(editor, Qt::Key_S, Qt::ControlModifier);
+        assert(!timer.isActive());
+    };
+    save([](QFileDialog* dialog) { dialog->reject(); });
+    assert(editor->isModified() && editor->filePath().isEmpty());
+    assert(!QFileInfo::exists(path));
+
+    save([&](QFileDialog* dialog) {
+        dialog->selectFile(path);
+        static_cast<QDialog*>(dialog)->accept();
+    });
+    assert(waitFor([&] { return !editor->isBusy() && !editor->isModified() && editor->filePath() == path; }));
+    QFile saved(path);
+    assert(saved.open(QIODevice::ReadOnly) && saved.readAll() == "New file");
+    closeDiscard(window);
+}
+
 static void markdownReaderTests(const QTemporaryDir& directory) {
     const auto path = directory.filePath("Guide.MD");
     const auto linkedPath = directory.filePath("linked.markdown");
@@ -1437,6 +1488,7 @@ int main(int argc,char**argv) {
     if(argc>1 && QString::fromLocal8Bit(argv[1])=="--safety"){safetyTests(directory);return 0;}
     if(argc>1 && QString::fromLocal8Bit(argv[1])=="--file-preview"){filePreviewTests(directory);return 0;}
     if(argc>1 && QString::fromLocal8Bit(argv[1])=="--startup-projects"){
+        newFileTests(directory);
         fileOpenRequestTests(app, directory);
         startupProjectTests(directory);
         return 0;

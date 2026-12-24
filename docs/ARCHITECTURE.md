@@ -1,4 +1,4 @@
-# Architecture notes — v0.12.1
+# Architecture notes — v0.12.2
 
 ## Text core
 

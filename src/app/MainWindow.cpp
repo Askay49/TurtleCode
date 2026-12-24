@@ -955,6 +955,13 @@ void MainWindow::syncExplorerToActiveFile() {
 void MainWindow::createMenus() {
     auto* fileMenu = menuBar()->addMenu(I18n::text("&File"));
 
+    auto* newAction = fileMenu->addAction(Codicons::icon("new-file"), I18n::text("New File"));
+    newAction->setAutoRepeat(false);
+    ShortcutManager::instance().bind("file.new", newAction);
+    connect(newAction, &QAction::triggered, this, [this] {
+        if (!closing_) activateEditor(createUntitledEditor(), true);
+    });
+
     auto* openAction = fileMenu->addAction(Codicons::icon("go-to-file"), I18n::text("&Open File..."));
     ShortcutManager::instance().bind("file.open", openAction);
     connect(openAction, &QAction::triggered, this, [this]() { openFile(); });
@@ -2305,7 +2312,9 @@ void MainWindow::saveEditor(EditorWidget* editor,std::function<void(bool)> compl
         else if(conflict.clickedButton()!=overwrite){fail();return;}
     }
     if(choosePath) {
-        path=IconDialogs::FileDialog::getSaveFileName(this,I18n::text("Save file"),path);
+        const auto projectRoot = projectRoots_.value(0);
+        const auto start = path.isEmpty() && QFileInfo(projectRoot).isDir() ? projectRoot : path;
+        path=IconDialogs::FileDialog::getSaveFileName(this,I18n::text("Save file"),start);
         if(path.isEmpty()){fail();return;}
     }
     const auto expected=diskFileState(path);
