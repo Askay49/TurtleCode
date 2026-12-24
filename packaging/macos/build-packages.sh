@@ -5,6 +5,7 @@ build_dir=$(cd "$1" && pwd)
 mkdir -p "$2"
 output_dir=$(cd "$2" && pwd)
 macdeployqt="$3"
+prefix="${4:-$(brew --prefix)}"
 arch=$(uname -m)
 
 work_dir=$(mktemp -d)
@@ -16,15 +17,16 @@ ditto "$build_dir/turtle-code.app" "$app"
 
 cmake --install "$build_dir" --prefix "$work_dir/install"
 ditto "$work_dir/install/share/licenses/turtle-code" "$app/Contents/Resources/licenses"
-"$macdeployqt" "$app" -no-codesign "-libpath=$(brew --prefix)/lib"
+"$macdeployqt" "$app" -no-codesign "-libpath=$prefix/lib"
 
-# Drop Homebrew search paths so the app uses its bundled copies even on the runner.
+# Drop package-manager search paths so the app uses its bundled copies on the runner.
 while IFS= read -r -d '' binary; do
     [[ $(file -b "$binary") == *Mach-O* ]] || continue
     chmod u+w "$binary"
     while IFS= read -r rpath; do
         case "$rpath" in
-            /opt/homebrew/*|/usr/local/*) install_name_tool -delete_rpath "$rpath" "$binary" ;;
+            "$prefix"/*|/opt/homebrew/*|/opt/local/*|/usr/local/*)
+                install_name_tool -delete_rpath "$rpath" "$binary" ;;
         esac
     done < <(otool -l "$binary" | awk '/cmd LC_RPATH$/ { getline; getline; sub(/^ *path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print }' | sort -u)
     if [[ $arch == x86_64 ]] && codesign -d "$binary" 2>/dev/null; then
@@ -56,8 +58,8 @@ if ! version=$(DYLD_PRINT_LIBRARIES=1 QT_QPA_PLATFORM="$platform" "$binary" --ve
     cat "$work_dir/loaded-libraries" >&2
     exit 1
 fi
-if grep -E '/opt/homebrew/|/usr/local/(Cellar|opt|lib|Frameworks)/' "$work_dir/loaded-libraries"; then
-    echo 'The packaged app loads libraries from Homebrew.' >&2
+if grep -E '/opt/(homebrew|local)/|/usr/local/(Cellar|opt|lib|Frameworks)/' "$work_dir/loaded-libraries"; then
+    echo 'The packaged app loads libraries from the runner package manager.' >&2
     exit 1
 fi
 if [[ ! $version =~ ^Turtle\ Code\ v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
