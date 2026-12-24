@@ -127,6 +127,7 @@ ShortcutManager::ShortcutManager() {
     add("navigation.forward", "Forward", "Navigation", "Alt+Right");
     add("view.hidden", "Show hidden files", "Files and search", "Ctrl+H");
     add("view.focusEditor", "Focus Editor", "View", "F6");
+    add("view.markdownPreview", "Markdown Preview", "View", "Ctrl+Shift+V");
     add("view.terminal", "Toggle terminal", "View", "Ctrl+`");
     add("view.focusTerminal", "Toggle Terminal Focus", "View", "Ctrl+Shift+T");
     add("view.debug", "Run and Debug", "View", "Ctrl+Shift+D");

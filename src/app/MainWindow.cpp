@@ -15,6 +15,7 @@
 #include "ShortcutManager.hpp"
 #include "SavedProjectsPage.hpp"
 #include "ThemeManager.hpp"
+#include "editor/MarkdownReader.hpp"
 #include "WorkspaceBackground.hpp"
 #include <QPainter>
 #include "MainWindow.hpp"
@@ -1180,6 +1181,10 @@ void MainWindow::createMenus() {
     };
     addViewAction("editor.splitBelow", "Split Editor Below", "split-horizontal", [this] { splitEditor(Qt::Vertical); });
     addViewAction("editor.splitRight", "Split Editor Right", "split-vertical", [this] { splitEditor(Qt::Horizontal); });
+    auto* markdownAction = addViewAction("view.markdownPreview", "Markdown Preview", "open-preview",
+                                         [this] { toggleMarkdownPreview(activeEditor()); });
+    markdownAction->setCheckable(true);
+    markdownAction->setEnabled(false);
     updateEditorPaneActions();
     outline_=new OutlinePanel(editorArea_);
     editorArea_->addDockWidget(Qt::RightDockWidgetArea,outline_);
@@ -1900,19 +1905,29 @@ void MainWindow::openFile() {
         openFile(path);
 }
 
-void MainWindow::openFile(const QString& inputPath, int line, int column, int length, bool centerTarget, FileOpenMode mode) {
+void MainWindow::openFile(const QString& inputPath, int line, int column, int length, bool centerTarget,
+                          FileOpenMode mode, const QString& markdownFragment) {
     if(closing_)return;
     const QString path = QDir::cleanPath(QFileInfo(inputPath).absoluteFilePath());
+    const auto showMarkdown = [&](EditorWidget* view) {
+        if (mode != FileOpenMode::Markdown || !view) return;
+        if (!view->isBusy()) view->previewMarkdownHeading(markdownFragment);
+        else connect(view->document().get(), &Document::busyChanged, view,
+                     [view, path, markdownFragment](bool busy) {
+            if (!busy && view->filePath() == path) view->previewMarkdownHeading(markdownFragment);
+        }, Qt::SingleShotConnection);
+    };
     if(!property("vimRestoringLocation").toBool())if(auto* current=activeEditor();current && (line>0 || current->filePath()!=path))current->recordVimJump();
     for (int i = 0; i < tabs_->count(); ++i) {
         auto* editor = qobject_cast<EditorWidget*>(tabs_->widget(i));
         if (editor && (editor->filePath()==path ||
             (editor->isBusy() && editor->filePath().isEmpty() && editor->property("openingPath").toString()==path))) {
             documentPages_->setCurrentIndex(0);
-            if (mode == FileOpenMode::Regular) pinFilePreview(editor);
+            if (mode != FileOpenMode::Preview) pinFilePreview(editor);
             auto* view = activateEditor(editor);
             if (!filePreviews_.contains(editor)) rememberRecentFile(path);
             if (line > 0 && view) view->revealMatch(line, column, length, centerTarget);
+            showMarkdown(view);
             return;
         }
     }
@@ -1920,6 +1935,7 @@ void MainWindow::openFile(const QString& inputPath, int line, int column, int le
     auto* editor = createEditor(path, mode);
 
     QPointer<EditorWidget> editorGuard(editor), viewGuard(activeEditor());
+    showMarkdown(viewGuard);
     auto* watcher = new QFutureWatcher<LoadedFile>(this);
     connect(watcher, &QFutureWatcher<LoadedFile>::finished, this,
             [this, watcher, editorGuard, viewGuard, path, line, column, length, centerTarget] {
@@ -2925,6 +2941,14 @@ void MainWindow::connectEditor(EditorWidget* editor, const QString& path, bool p
     });
     else connect(editor, &EditorWidget::modifiedChanged, this, &MainWindow::updateEditorHeaders);
     connect(editor, &EditorWidget::viewFocused, this, [this, editor] { viewFocused(editor); });
+    connect(editor, &EditorWidget::markdownPreviewChanged, this, [this] {
+        updateEditorHeaders();
+        updateVimIndicator();
+    });
+    connect(editor, &EditorWidget::markdownFileRequested, this, [this](const QString& file, const QString& fragment) {
+        const auto mode = MarkdownReader::supportsPath(file) ? FileOpenMode::Markdown : FileOpenMode::Regular;
+        openFile(file, 0, 0, 0, true, mode, fragment);
+    });
     connect(editor, &EditorWidget::vimWorkspaceRequested, this, [this, editor](const QString& key, int count, bool explicitCount) {
         executeVimWorkspaceKey(editor, key, count, explicitCount);
     });
@@ -3288,7 +3312,7 @@ void MainWindow::updateVimIndicator() {
     auto* editor=activeEditor();
     for(auto* widget=QApplication::focusWidget();widget;widget=widget->parentWidget())
         if(auto* focused=qobject_cast<EditorWidget*>(widget);focused && isAncestorOf(focused)){editor=focused;break;}
-    const bool visible=editor && editor->vimEnabled();vimStatus_->setVisible(visible);
+    const bool visible=editor && editor->vimEnabled() && !editor->markdownPreviewVisible();vimStatus_->setVisible(visible);
     if(visible){vimStatus_->setText(editor->vimModeName());vimStatus_->setEnabled(editor->hasFocus() || editor->vimCommandLineActive());}
 }
 

@@ -51,6 +51,7 @@
 #include <QContextMenuEvent>
 #include <QDesktopServices>
 #include <QTextBrowser>
+#include <QTextTable>
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
@@ -81,6 +82,147 @@ static void closeDiscard(MainWindow& window) {
             if(auto* button=message->button(QMessageBox::Discard))button->click();
     });responder.start();window.close();
     assert(waitFor([&]{const auto editors=window.findChildren<EditorWidget*>();return !window.isVisible() || std::any_of(editors.begin(),editors.end(),[](auto* e){return e->isBusy();});}));
+}
+
+static void markdownReaderTests(const QTemporaryDir& directory) {
+    const auto path = directory.filePath("Guide.MD");
+    const auto linkedPath = directory.filePath("linked.markdown");
+    const QByteArray source = "# Project guide\n\n"
+        "Read the [section](#details) and the [linked guide](linked.markdown#target).\n\n"
+        "This is **bold**, with `inline code` and ~~struck text~~.\n\n"
+        "> A note from the project.\n\n"
+        "- [x] Add a task\n- [ ] Review it\n\n"
+        "| Item | State |\n| --- | --- |\n| Reader | Ready |\n\n"
+        "```cpp\nint version = 1;\n```\n\n"
+        "![Local image](image.png) ![Remote image](https://example.invalid/image.png)\n\n";
+    QImage local(32, 24, QImage::Format_RGB32);
+    local.fill(Qt::green);
+    assert(local.save(directory.filePath("image.png")));
+    QFile file(path);
+    assert(file.open(QIODevice::WriteOnly));
+    const auto contents = source + QByteArray("Intro paragraph.\n\n").repeated(35) + "## Details\n\nEnd of guide.\n";
+    assert(file.write(contents) == contents.size());
+    file.close();
+    QFile linked(linkedPath);
+    assert(linked.open(QIODevice::WriteOnly));
+    assert(linked.write(QByteArray("Before heading.\n\n").repeated(40) + "## Target\n\nLinked guide.\n") > 0);
+    linked.close();
+
+    QSettings().setValue("appearance/theme", "tokyo-night");
+    ThemeManager::instance().initialize();
+    MainWindow window;
+    window.resize(1150, 850);
+    window.show();
+    window.openPaths({path});
+    auto* tabs = window.findChild<QTabWidget*>("editorTabs");
+    auto* editor = qobject_cast<EditorWidget*>(tabs->currentWidget());
+    auto* action = window.findChild<QAction*>("view.markdownPreview");
+    auto* button = window.findChild<QToolButton*>("editorPaneMarkdown");
+    assert(editor && action && button);
+    assert(waitFor([&] { return action->isEnabled() && button->isVisible(); }));
+    auto* minimap = editor->findChild<QWidget*>("editorMiniMap");
+    assert(minimap && minimap->isVisible());
+    QTest::mouseClick(button, Qt::LeftButton);
+    auto* reader = editor->findChild<QTextBrowser*>("markdownReader");
+    assert(reader && reader->isVisible() && action->isChecked());
+    assert(!minimap->isVisible());
+    assert(reader->isReadOnly() && reader->hasFocus());
+    assert(reader->document()->begin().blockFormat().headingLevel() == 1);
+    assert(qobject_cast<QTextTable*>(reader->document()->rootFrame()->childFrames().value(0)));
+    assert(reader->document()->toPlainText().contains("Remote image"));
+    const auto graphic = reader->document()->find(QString(QChar::ObjectReplacementCharacter));
+    assert(graphic.charFormat().isImageFormat());
+    assert(reader->document()->resource(QTextDocument::ImageResource,
+        QUrl(graphic.charFormat().toImageFormat().name())).value<QImage>().size() == local.size());
+    assert(reader->palette().color(QPalette::Base) == ThemeManager::instance().color("editor.background"));
+
+    QImage wallpaper(32, 32, QImage::Format_RGB32);
+    const QColor wallpaperColor(37, 46, 66);
+    wallpaper.fill(wallpaperColor);
+    const auto wallpaperPath = directory.filePath("markdown-wallpaper.png");
+    assert(wallpaper.save(wallpaperPath));
+    QSettings().setValue("appearance/backgroundImage", wallpaperPath);
+    constexpr int opacity = 40;
+    QSettings().setValue("appearance/backgroundOpacity", opacity);
+    ThemeManager::instance().refreshAppearance();
+    assert(WorkspaceBackground::instance().enabled());
+    // The preview has 34 px of top padding, directly over the editor's first lines.
+    const QPoint top = reader->viewport()->mapTo(&window, QPoint(0, 0));
+    const auto snapshot = window.grab().toImage();
+    const qreal scale = snapshot.devicePixelRatio();
+    const QRect padding(top * scale, QSize(reader->viewport()->width(), 28) * scale);
+    const auto base = ThemeManager::instance().color("editor.background");
+    const auto closeToBlend = [](int actual, int background, int image) {
+        return std::abs(actual - (background * (100 - opacity) + image * opacity) / 100) <= 1;
+    };
+    for (int y = padding.top(); y <= padding.bottom(); ++y) {
+        for (int x = padding.left(); x <= padding.right(); ++x) {
+            const auto pixel = snapshot.pixelColor(x, y);
+            assert(closeToBlend(pixel.red(), base.red(), wallpaperColor.red()));
+            assert(closeToBlend(pixel.green(), base.green(), wallpaperColor.green()));
+            assert(closeToBlend(pixel.blue(), base.blue(), wallpaperColor.blue()));
+        }
+    }
+    const auto screenshot = qEnvironmentVariable("TURTLE_CODE_MARKDOWN_SCREENSHOT");
+    if (!screenshot.isEmpty()) assert(snapshot.save(screenshot));
+    QSettings().remove("appearance/backgroundImage");
+    QSettings().remove("appearance/backgroundOpacity");
+    ThemeManager::instance().refreshAppearance();
+
+    QTest::keyClicks(reader, "read only");
+    assert(editor->document()->buffer().text() == contents.toStdString());
+    QTest::keyClick(reader, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+    assert(waitFor([&] { return !reader->isVisible() && !action->isChecked() && editor->hasFocus(); }));
+    assert(minimap->isVisible());
+    QTest::keyClick(editor, Qt::Key_End, Qt::ControlModifier);
+    QTest::keyClicks(editor, "Unsaved");
+    QTest::keyClick(editor, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+    assert(waitFor([&] { return reader->isVisible() && reader->document()->toPlainText().contains("Unsaved"); }));
+
+    const auto oldBackground = reader->palette().color(QPalette::Base);
+    const auto oldLink = reader->document()->find("linked guide").charFormat().foreground().color();
+    QSettings().setValue("appearance/theme", "catppuccin-latte");
+    ThemeManager::instance().initialize();
+    assert(reader->palette().color(QPalette::Base) != oldBackground);
+    assert(waitFor([&] {
+        return reader->document()->find("linked guide").charFormat().foreground().color() != oldLink;
+    }));
+
+    const auto clickLink = [reader](const QString& text) {
+        auto cursor = reader->document()->find(text);
+        assert(!cursor.isNull());
+        cursor.setPosition(cursor.selectionStart() + 1);
+        QTest::mouseClick(reader->viewport(), Qt::LeftButton, Qt::NoModifier, reader->cursorRect(cursor).center());
+    };
+    const auto headingVisible = [](QTextBrowser* preview, const QString& heading) {
+        const auto cursor = preview->document()->find(heading);
+        return !cursor.isNull() && preview->viewport()->rect().contains(preview->cursorRect(cursor).center());
+    };
+    reader->verticalScrollBar()->setValue(0);
+    clickLink("section");
+    assert(waitFor([&] { return headingVisible(reader, "Details"); }));
+    reader->verticalScrollBar()->setValue(0);
+    clickLink("linked guide");
+    assert(waitFor([&] {
+        auto* current = qobject_cast<EditorWidget*>(tabs->currentWidget());
+        auto* preview = current ? current->findChild<QTextBrowser*>("markdownReader") : nullptr;
+        return current && current->filePath() == linkedPath && preview && preview->isVisible() &&
+               headingVisible(preview, "Target");
+    }));
+
+    window.openPaths({path});
+    window.findChild<QAction*>("editor.splitRight")->trigger();
+    auto* workspace = window.findChild<EditorPaneWorkspace*>();
+    assert(workspace && workspace->panes().size() == 2);
+    auto* editingPane = workspace->activePane();
+    auto* readingPane = workspace->panes().front();
+    assert(editingPane != readingPane);
+    auto* splitReader = readingPane->editor()->findChild<QTextBrowser*>("markdownReader");
+    assert(splitReader && splitReader->isVisible());
+    QTest::keyClick(editingPane->editor(), Qt::Key_End, Qt::ControlModifier);
+    QTest::keyClicks(editingPane->editor(), "Split edit");
+    assert(waitFor([&] { return splitReader->document()->toPlainText().contains("Split edit"); }));
+    closeDiscard(window);
 }
 
 static void fileOpenRequestTests(FileOpenApplication& app, const QTemporaryDir& directory) {
@@ -1221,6 +1363,11 @@ int main(int argc,char**argv) {
     app.setQuitOnLastWindowClosed(false);
     QSettings().setValue("lsp/enabled",false); QSettings().setValue("lsp/autoCompletion",false);
     LanguageRegistry::setEnabled("cpp",false);
+    if (argc > 1 && QString::fromLocal8Bit(argv[1]) == "--markdown-reader") {
+        LanguageRegistry::setEnabled("markdown", false);
+        markdownReaderTests(directory);
+        return 0;
+    }
     if(argc>1 && QString::fromLocal8Bit(argv[1])=="--debug-native"){debugNativeWindowTests();return 0;}
     if(argc>1 && QString::fromLocal8Bit(argv[1])=="--debug"){debugWindowTests(directory);debugValueHoverTests();return 0;}
     if(argc>1 && QString::fromLocal8Bit(argv[1])=="--lsp"){lspWindowTests(directory);symbolSearchWindowTests(directory);return 0;}

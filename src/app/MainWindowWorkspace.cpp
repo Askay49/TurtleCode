@@ -3,6 +3,7 @@
 #include "I18n.hpp"
 #include "editor/EditorPaneWorkspace.hpp"
 #include "editor/EditorWidget.hpp"
+#include "editor/MarkdownReader.hpp"
 #include "editor/VimDiffSession.hpp"
 #include "git/GitDiffView.hpp"
 #include "language/LspManager.hpp"
@@ -167,6 +168,11 @@ void MainWindow::updateEditorPaneActions() {
 }
 
 void MainWindow::updateEditorHeaders() {
+    const auto* editor = activeEditor();
+    if (auto* action = findChild<QAction*>("view.markdownPreview")) {
+        action->setEnabled(editor && !editor->isBusy() && !closing_ && MarkdownReader::supportsPath(editor->filePath()));
+        action->setChecked(editor && editor->markdownPreviewVisible());
+    }
     const QSignalBlocker block(vimPageTabs_);
     const int count = paneWorkspace_->count();
     auto* single = count ? nullptr : activeEditor();
@@ -177,6 +183,8 @@ void MainWindow::updateEditorHeaders() {
                                               filePreviews_.contains(documentEditor(single)));
         singleEditorHeader_->setActive(true);
         singleEditorHeader_->setCloseAction(!closing_ && !single->isBusy(), false);
+        singleEditorHeader_->setMarkdownAction(MarkdownReader::supportsPath(path),
+                                               !closing_ && !single->isBusy(), single->markdownPreviewVisible());
     }
 
     while (vimPageTabs_->count() > count) vimPageTabs_->removeTab(vimPageTabs_->count() - 1);
@@ -202,6 +210,8 @@ void MainWindow::updateEditorHeaders() {
             header->setDocumentTitle(label, path, dirty, filePreviews_.contains(documentEditor(view)));
             header->setActive(pane == activePane);
             header->setCloseAction(!closing_ && !view->isBusy(), canClosePane);
+            header->setMarkdownAction(MarkdownReader::supportsPath(path),
+                                      !closing_ && !view->isBusy(), view->markdownPreviewVisible());
             if (files.isEmpty()) firstTitle = label;
             auto detail = path.isEmpty() ? label : path;
             if (dirty) detail += QStringLiteral(" •");
@@ -233,6 +243,9 @@ void MainWindow::connectEditorHeader(EditorPaneHeader* header, EditorPane* pane)
     connect(header, &EditorPaneHeader::actionsRequested, this, [this, pane](const QPoint& position) {
         showPaneActions(pane, position);
     });
+    connect(header, &EditorPaneHeader::markdownRequested, this, [this, pane] {
+        toggleMarkdownPreview(pane ? pane->editor() : activeEditor());
+    });
     connect(header, &EditorPaneHeader::closeRequested, this, [this, pane] {
         auto* editor = pane ? pane->editor() : activeEditor();
         if (!editor || closing_ || editor->isBusy()) return;
@@ -241,6 +254,14 @@ void MainWindow::connectEditorHeader(EditorPaneHeader* header, EditorPane* pane)
         else
             closeEditorPane(editor);
     });
+}
+
+void MainWindow::toggleMarkdownPreview(EditorWidget* editor) {
+    if (closing_ || !editor || editor->isBusy() || !MarkdownReader::supportsPath(editor->filePath())) return;
+    auto* view = activateEditor(editor);
+    if (!view) return;
+    view->setMarkdownPreviewVisible(!view->markdownPreviewVisible());
+    view->setFocus(Qt::ShortcutFocusReason);
 }
 
 void MainWindow::showPaneBuffers(EditorPane* pane, const QPoint& position) {
@@ -334,7 +355,13 @@ void MainWindow::initializePaneWorkspace() {
     if (gitDiff_) gitDiff_->hide();
     auto* pane = paneWorkspace_->newPage();
     pane->alternate = vimAlternateEditor_;
-    if (source) showBufferInPane(pane, source);
+    if (source) {
+        auto* view = showBufferInPane(pane, source);
+        if (source->markdownPreviewVisible()) {
+            source->setMarkdownPreviewVisible(false);
+            view->setMarkdownPreviewVisible(true);
+        }
+    }
     tabs_->hide();
     paneWorkspace_->show();
     updateWorkspaceFocus(false);

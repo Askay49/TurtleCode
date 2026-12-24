@@ -162,9 +162,10 @@ private:
     void startProjectReplace(ProjectReplaceRequest request);
     void finishProjectReplace(const ProjectReplaceResult& result);
     bool setProjectRoots(const QStringList& roots);
-    enum class FileOpenMode { Regular, Preview };
+    enum class FileOpenMode { Regular, Preview, Markdown };
     void openFile(const QString& path, int line = 0, int column = 0, int length = 0,
-                  bool centerTarget = true, FileOpenMode mode = FileOpenMode::Regular);
+                  bool centerTarget = true, FileOpenMode mode = FileOpenMode::Regular,
+                  const QString& markdownFragment = {});
     EditorWidget* createEditor(const QString& path, FileOpenMode mode = FileOpenMode::Regular);
     void pinFilePreview(EditorWidget* editor);
     void scheduleFilePreviewCleanup();
@@ -180,6 +181,7 @@ private:
     void updateWorkspaceFocus(bool focus);
     void updateEditorPaneActions();
     void updateEditorHeaders();
+    void toggleMarkdownPreview(EditorWidget* editor);
     void connectEditorHeader(EditorPaneHeader* header, EditorPane* pane = nullptr);
     void showPaneBuffers(EditorPane* pane, const QPoint& position);
     void showPaneActions(EditorPane* pane, const QPoint& position);

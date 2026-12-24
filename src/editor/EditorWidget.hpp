@@ -53,6 +53,7 @@ class ChunkedFile;
 struct HighlightEdit;
 
 class EditorMiniMap;
+class MarkdownReader;
 
 class EditorWidget final : public QAbstractScrollArea {
     Q_OBJECT
@@ -144,6 +145,9 @@ public:
     void findNext(bool backward = false);
     void selectNextOccurrence();
     [[nodiscard]] QString filePath() const { return filePath_; }
+    bool markdownPreviewVisible() const;
+    void setMarkdownPreviewVisible(bool visible);
+    void previewMarkdownHeading(const QString& fragment);
     [[nodiscard]] bool isModified() const noexcept { return modified_; }
     [[nodiscard]] std::size_t cursorCount() const noexcept { return cursors_.size(); }
     [[nodiscard]] QString selectedText() const;
@@ -177,6 +181,8 @@ public:
     void applyFormattingEdits(std::vector<EditChange> changes, std::function<void(bool)> completed);
 
 signals:
+    void markdownPreviewChanged();
+    void markdownFileRequested(const QString& path, const QString& fragment);
     void vimExInterruptRequested();
     void vimExRequested(const VimEx::Invocation& command, std::function<void(QString)> completed);
     void vimNavigateRequested(const QString& path,int line,int column);
@@ -448,6 +454,7 @@ private:
     std::size_t vimSelectionEnd(std::size_t position) const;
     void layoutMiniMap();
     EditorMiniMap* miniMap_{nullptr};
+    MarkdownReader* markdownReader_{nullptr};
     bool miniMapEnabled_{false};
     bool miniMapSuppressed_{false};
     struct BulkStep {

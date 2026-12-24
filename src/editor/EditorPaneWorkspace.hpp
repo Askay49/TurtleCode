@@ -17,11 +17,13 @@ public:
     void setDocumentTitle(const QString& title, const QString& path, bool modified, bool preview);
     void setActive(bool active);
     void setCloseAction(bool enabled, bool closesPane);
+    void setMarkdownAction(bool available, bool enabled, bool reading);
 
 signals:
     void buffersRequested(const QPoint& position);
     void actionsRequested(const QPoint& position);
     void closeRequested();
+    void markdownRequested();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -29,6 +31,7 @@ protected:
 private:
     class TitleButton;
     TitleButton* title_;
+    QToolButton* markdown_;
     QToolButton* close_;
     bool active_{false};
 };

@@ -355,6 +355,7 @@ void ThemeManager::apply(const EditorTheme& theme) {
         "QLabel#gitDiffTitle { color:%4; font-weight:600; }"
         "QWidget#workspaceBackground QTextEdit#gitDiffOld, QWidget#workspaceBackground QTextEdit#gitDiffNew, "
         "QWidget#workspaceBackground QPlainTextEdit#gitDiffText { background:%5; }"
+        "QTextBrowser#markdownReader, QWidget#workspaceBackground QTextBrowser#markdownReader { background:%5; }"
         "QWidget#workspaceBackground QScrollBar:vertical { background:transparent; width:10px; margin:0; border:0; }"
         "QWidget#workspaceBackground QScrollBar:horizontal { background:transparent; height:10px; margin:0; border:0; }"
         "QWidget#workspaceBackground QScrollBar::handle:vertical { background:%4; min-height:28px; border:2px solid transparent; border-radius:4px; }"

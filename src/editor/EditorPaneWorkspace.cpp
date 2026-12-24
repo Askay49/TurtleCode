@@ -41,7 +41,8 @@ protected:
 };
 
 EditorPaneHeader::EditorPaneHeader(QWidget* parent)
-    : QFrame(parent), title_(new TitleButton(this)), close_(new QToolButton(this)) {
+    : QFrame(parent), title_(new TitleButton(this)), markdown_(new QToolButton(this)),
+      close_(new QToolButton(this)) {
     setObjectName("editorPaneHeader");
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(4, 2, 4, 1);
@@ -51,6 +52,11 @@ EditorPaneHeader::EditorPaneHeader(QWidget* parent)
     title_->setMinimumWidth(36);
     title_->setContextMenuPolicy(Qt::CustomContextMenu);
     layout->addWidget(title_, 1);
+
+    markdown_->setObjectName("editorPaneMarkdown");
+    markdown_->hide();
+    layout->addWidget(markdown_);
+    connect(markdown_, &QToolButton::clicked, this, &EditorPaneHeader::markdownRequested);
 
     auto* more = new QToolButton(this);
     more->setObjectName("editorPaneActions");
@@ -99,6 +105,15 @@ void EditorPaneHeader::setCloseAction(bool enabled, bool closesPane) {
     close_->setEnabled(enabled);
     close_->setAccessibleName(I18n::text(closesPane ? "Close Editor Pane" : "Close"));
     close_->setToolTip(close_->accessibleName());
+}
+
+void EditorPaneHeader::setMarkdownAction(bool available, bool enabled, bool reading) {
+    markdown_->setVisible(available);
+    if (!available) return;
+    markdown_->setEnabled(enabled);
+    markdown_->setIcon(Codicons::icon(reading ? "edit" : "open-preview"));
+    markdown_->setAccessibleName(I18n::text(reading ? "Edit Markdown Source" : "Markdown Preview"));
+    markdown_->setToolTip(markdown_->accessibleName());
 }
 
 void EditorPaneHeader::paintEvent(QPaintEvent* event) {

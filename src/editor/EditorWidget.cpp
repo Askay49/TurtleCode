@@ -8,6 +8,7 @@
 #include "app/ShortcutManager.hpp"
 #include "app/ThemeManager.hpp"
 #include "EditorWidget.hpp"
+#include "MarkdownReader.hpp"
 #include "EditorLineRendering.hpp"
 #include "StoredClipboard.hpp"
 #include "core/text/LineAnchor.hpp"
@@ -71,6 +72,12 @@
 #include <cctype>
 #include <cstdlib>
 namespace {
+QFont editorTextFont() {
+    auto font = FontSettings::font(FontSettings::Area::Editor);
+    font.setStyleStrategy(static_cast<QFont::StyleStrategy>(font.styleStrategy() | QFont::NoFontMerging));
+    return font;
+}
+
 // Qt's Unicode boundary iterator sees only a bounded context for pathological
 // lines. Ordinary lines retain their complete grapheme/word behaviour.
 // CR belongs to a CRLF terminator, never to the editable line contents.
@@ -237,7 +244,7 @@ void EditorWidget::layoutMiniMap() {
     if (viewportMargins().right()!=mapWidth) setViewportMargins(0,0,mapWidth,0);
     const auto area=viewport()->geometry();
     miniMap_->setGeometry(area.right()+1,area.top(),mapWidth,area.height());
-    miniMap_->setVisible(visible);
+    miniMap_->setVisible(visible && !markdownPreviewVisible());
 }
 
 void EditorWidget::setMiniMapEnabled(bool enabled) {
@@ -301,7 +308,7 @@ EditorWidget::EditorWidget(QWidget* parent, DocumentPtr document)
     setAttribute(Qt::WA_InputMethodEnabled, true);
     viewport()->installEventFilter(this);
     setFrameShape(QFrame::NoFrame);
-    setFont(FontSettings::font(FontSettings::Area::Editor));
+    setFont(editorTextFont());
     viewport()->setCursor(Qt::IBeamCursor);
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -333,12 +340,16 @@ EditorWidget::EditorWidget(QWidget* parent, DocumentPtr document)
     addCursorAbove->setObjectName("editor.vimDisabled.addCursorAbove");
     ShortcutManager::instance().bind("editor.cursorAbove", addCursorAbove);
     addCursorAbove->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(addCursorAbove, &QShortcut::activated, this, [this] { if (!busy_) addCursorVertically(-1); });
+    connect(addCursorAbove, &QShortcut::activated, this, [this] {
+        if (!busy_ && !markdownPreviewVisible()) addCursorVertically(-1);
+    });
     auto* addCursorBelow = new QShortcut(this);
     addCursorBelow->setObjectName("editor.vimDisabled.addCursorBelow");
     ShortcutManager::instance().bind("editor.cursorBelow", addCursorBelow);
     addCursorBelow->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(addCursorBelow, &QShortcut::activated, this, [this] { if (!busy_) addCursorVertically(1); });
+    connect(addCursorBelow, &QShortcut::activated, this, [this] {
+        if (!busy_ && !markdownPreviewVisible()) addCursorVertically(1);
+    });
     auto* nextOccurrence = new QShortcut(this);
     nextOccurrence->setObjectName("editor.vimDisabled.nextOccurrence");
     nextOccurrence->setContext(Qt::WidgetShortcut);
@@ -630,6 +641,7 @@ int EditorWidget::replaceAllText(const QString& query, const QString& replacemen
 
 void EditorWidget::showFindBar(bool replace) {
     if (!findBar_) return;
+    setMarkdownPreviewVisible(false);
     if (!findBar_->isVisible() || replace) findReplaceToggle_->setChecked(replace);
     findBar_->show();
     findReplaceRow_->setVisible(findReplaceToggle_->isChecked());
@@ -794,6 +806,7 @@ void EditorWidget::navigateFind(int direction) {
 }
 
 void EditorWidget::findNext(bool backward) {
+    setMarkdownPreviewVisible(false);
     if (!findBar_->isVisible()) showFindBar();
     navigateFind(backward ? -1 : 1);
 }
@@ -923,6 +936,7 @@ void EditorWidget::refreshSyntaxHighlighting() {
 
 
 void EditorWidget::goToLine(int oneBasedLine) {
+    setMarkdownPreviewVisible(false);
     pushVimJump();
     if(vim_.enabled() && vim_.mode()==VimController::Mode::Visual)switchVimMode(VimController::Mode::Normal);
     const auto line = static_cast<std::size_t>(std::max(1, oneBasedLine) - 1);
@@ -938,6 +952,7 @@ QPoint EditorWidget::navigationPosition() const {
 }
 
 void EditorWidget::setNavigationPosition(int oneBasedLine, int oneBasedColumn) {
+    setMarkdownPreviewVisible(false);
     pushVimJump();
     if(vim_.enabled() && vim_.mode()==VimController::Mode::Visual)switchVimMode(VimController::Mode::Normal);
     const auto line = std::min<std::size_t>(
@@ -956,6 +971,7 @@ void EditorWidget::setNavigationPosition(int oneBasedLine, int oneBasedColumn) {
 }
 
 void EditorWidget::revealMatch(int oneBasedLine, int oneBasedColumn, int utf16Length, bool centerVertically) {
+    setMarkdownPreviewVisible(false);
     if(vim_.enabled() && vim_.mode()==VimController::Mode::Visual)switchVimMode(VimController::Mode::Normal);
     const auto line = std::min<std::size_t>(
         static_cast<std::size_t>(std::max(1, oneBasedLine) - 1), buffer_.lineCount() - 1);
@@ -1395,13 +1411,14 @@ std::pair<QString,bool> EditorWidget::occurrenceQuery() const {
 }
 
 void EditorWidget::paintEvent(QPaintEvent*) {
-    updateBracketMatch();
     QPainter painter(viewport());
     const auto& theme = ThemeManager::instance();
+    WorkspaceBackground::instance().paint(viewport(), painter, viewport()->rect(), theme.color("editor.background"));
+    if (markdownPreviewVisible()) return;
+    updateBracketMatch();
     // Keep glyph metrics, line drawing and cursor X calculations on one font.
     painter.setFont(font());
     const QFontMetricsF textMetrics(font());
-    WorkspaceBackground::instance().paint(viewport(), painter, viewport()->rect(), theme.color("editor.background"));
     auto currentLineBackground = theme.color("editor.currentLine");
     if (WorkspaceBackground::instance().enabled()) currentLineBackground.setAlpha(100);
     const int lh = lineHeight();
@@ -1807,6 +1824,7 @@ void EditorWidget::hideCompletions() {
     if (completer_) completer_->popup()->hide();
 }
 bool EditorWidget::shouldAutoComplete() const {
+    if (markdownPreviewVisible()) return false;
     if(!vim_.acceptsText() || vim_.mode()==VimController::Mode::Replace || isVimReplaying())return false;
     if (busy_ || cursors_.size() != 1 || hasSelection()) return false;
     const auto start = buffer_.lineStart(currentLine());
@@ -1817,6 +1835,7 @@ bool EditorWidget::shouldAutoComplete() const {
     return ch.isLetterOrNumber() || ch == '_' || ch == '.' || text.endsWith("->") || text.endsWith("::");
 }
 void EditorWidget::showCompletions(const QJsonArray& items) {
+    if (markdownPreviewVisible()) return;
     if(!vim_.acceptsText() || vim_.mode()==VimController::Mode::Replace || isVimReplaying())return;
     if (busy_ || !hasFocus() || cursors_.size() > 1) return;
     if (!completer_) {
@@ -2448,7 +2467,47 @@ void EditorWidget::selectNextOccurrence() {
         return;
     }
 
+bool EditorWidget::markdownPreviewVisible() const {
+    return markdownReader_ && !markdownReader_->isHidden();
+}
+
+void EditorWidget::setMarkdownPreviewVisible(bool visible) {
+    if (visible == markdownPreviewVisible()) return;
+    if (visible && (busy_ || !MarkdownReader::supportsPath(filePath_))) return;
+    const bool hadFocus = hasFocus() || isAncestorOf(QApplication::focusWidget());
+    if (visible) {
+        if (!markdownReader_) {
+            markdownReader_ = new MarkdownReader(*document_, this);
+            connect(markdownReader_, &MarkdownReader::fileRequested, this, &EditorWidget::markdownFileRequested);
+            connect(markdownReader_, &MarkdownReader::focused, this, &EditorWidget::viewFocused);
+            connect(document_.get(), &Document::changed, markdownReader_, [this] {
+                if (!MarkdownReader::supportsPath(filePath_)) setMarkdownPreviewVisible(false);
+            });
+        }
+        hideCompletions();
+        findBar_->hide();
+        markdownReader_->setGeometry(rect());
+        markdownReader_->raise();
+        markdownReader_->show();
+        setFocusProxy(markdownReader_);
+    } else {
+        setFocusProxy(nullptr);
+        markdownReader_->hide();
+    }
+    layoutMiniMap();
+    viewport()->update();
+    if (hadFocus) setFocus(Qt::OtherFocusReason);
+    emit markdownPreviewChanged();
+}
+
+void EditorWidget::previewMarkdownHeading(const QString& fragment) {
+    setMarkdownPreviewVisible(true);
+    if (markdownPreviewVisible() && !fragment.isEmpty()) markdownReader_->scrollToHeading(fragment);
+}
+
 bool EditorWidget::event(QEvent* event) {
+    if (markdownPreviewVisible() && event->type() == QEvent::ShortcutOverride)
+        return QAbstractScrollArea::event(event);
     if(event->type()==QEvent::InputMethodQuery) {
         // Qt 6.2 skips these queries when WA_InputMethodEnabled is false.
         // Normal/Visual still expose their caret while rejecting IME input.
@@ -2496,6 +2555,10 @@ bool EditorWidget::event(QEvent* event) {
 }
 
 void EditorWidget::keyPressEvent(QKeyEvent* event) {
+    if (markdownPreviewVisible()) {
+        event->ignore();
+        return;
+    }
     if (!handleVimMapping(*event) && !expandVimAbbreviation(*event)) processEditorKey(event);
 }
 
@@ -3115,6 +3178,7 @@ QVariant EditorWidget::inputMethodQuery(Qt::InputMethodQuery query) const {
 
 void EditorWidget::resizeEvent(QResizeEvent* event) {
     QAbstractScrollArea::resizeEvent(event);
+    if (markdownReader_) markdownReader_->setGeometry(rect());
     layoutMiniMap();
     positionFindBar();
     positionVimCommandLine();
@@ -3301,7 +3365,7 @@ void EditorWidget::applyHistorySettings() {
 
 void EditorWidget::applyFontSettings() {
     hideCompletions();
-    setFont(FontSettings::font(FontSettings::Area::Editor));
+    setFont(editorTextFont());
     hitTestLine_=-1;
     horizontalExtentDirty_=true;
     updateScrollBars();
